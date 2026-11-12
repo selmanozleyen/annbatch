@@ -19,7 +19,7 @@ from annbatch.samplers._utils import (
     validate_chunk_batch_preload_sizes,
     validate_mask_n_obs_and_resolve,
 )
-from annbatch.utils import split_given_size
+from annbatch.utils import _OpenPassTracking, split_given_size
 
 from ._rle_manager import RLEManager
 
@@ -58,7 +58,7 @@ def _warn_weighted_subclasscheck(cls: type, subclass: type) -> bool:
     return ABCMeta.__subclasscheck__(cls, subclass)
 
 
-class ClassSampler(Sampler, metaclass=_ClassSamplerMeta):
+class ClassSampler(_OpenPassTracking, Sampler, metaclass=_ClassSamplerMeta):
     """Sample class-coherent batches with replacement.
 
     Every batch the :class:`~annbatch.Loader` yields is drawn from a single class:
@@ -175,7 +175,6 @@ class ClassSampler(Sampler, metaclass=_ClassSamplerMeta):
     _rng: np.random.Generator
     _drop_last: bool
     _rle_manager: RLEManager
-    _num_open_passes: int
 
     def __init__(
         self,
@@ -209,7 +208,6 @@ class ClassSampler(Sampler, metaclass=_ClassSamplerMeta):
         self._rng = resolve_rng(rng)
         self._num_samples = num_samples
         self._drop_last = drop_last
-        self._num_open_passes = 0
         self._batch_size, self._chunk_size, self._preload_nchunks = batch_size, chunk_size, preload_nchunks
 
         # classes and their weights are mask-independent; kept so any mask can renormalize from them
@@ -265,15 +263,7 @@ class ClassSampler(Sampler, metaclass=_ClassSamplerMeta):
         if worker_info is not None and worker_info.num_workers > 1:
             raise NotImplementedError("Multiple workers are not supported with ClassSampler.")
 
-        return self._count_open_pass()
-
-    def _count_open_pass(self) -> Iterator[LoadRequest]:
-        """Mark this pass open so :attr:`mask` can refuse to move under it."""
-        self._num_open_passes += 1
-        try:
-            yield from self._iter_requests()
-        finally:
-            self._num_open_passes -= 1
+        return self._track_pass(self._iter_requests())
 
     def _iter_requests(self) -> Iterator[LoadRequest]:
         n_slices, remainder = divmod(self._num_samples, self._chunk_size)
