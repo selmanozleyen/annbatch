@@ -19,7 +19,7 @@ import pandas as pd
 
 from annbatch.abc import Sampler
 from annbatch.samplers._random_sampler import RandomSampler
-from annbatch.samplers._utils import resolve_rng
+from annbatch.samplers._utils import resolve_rng, validate_chunk_batch_preload_sizes
 from annbatch.utils import split_given_size
 
 if TYPE_CHECKING:
@@ -47,6 +47,8 @@ class WithinClassSampler(Sampler):
         within_class: Sampler | Mapping[object, Sampler] | None = None,
         rng: np.random.Generator | None = None,
     ):
+        # batch i must be rows [i * batch_size, (i + 1) * batch_size) of the pass, which bound samplers rely on
+        validate_chunk_batch_preload_sizes(chunk_size, preload_nchunks, batch_size)
         codes = np.asarray(classes.codes)
         if (codes < 0).any():
             raise ValueError("classes must not contain NA.")

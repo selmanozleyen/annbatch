@@ -75,3 +75,42 @@ def test_bound_pairs_and_chains_and_survives_break():
             assert {prim_labels[a[0]]} == set(own_line[b]) == set(own_line[c])
             if epoch == 1 and i == 5:
                 break  # a cut-short primary pass must not unpair later passes
+
+
+def test_bound_pairs_through_loader_with_different_sizes():
+    import anndata as ad
+    import pytest
+
+    from annbatch import Loader
+
+    rng = np.random.default_rng(7)
+    # primary: drug x line; partner: controls per line, matched on line. Runs of random length.
+    prim_lab = np.repeat(rng.choice(["l0|d0", "l0|d1", "l1|d0", "l2|d1"], 40), rng.integers(1, 9, 40))
+    ctrl_lab = np.repeat(rng.choice(["l0", "l1", "l2"], 30), rng.integers(1, 9, 30))
+    prim_cls = pd.Categorical(pd.Index([tuple(x.split("|")) for x in prim_lab], tupleize_cols=False))
+    ctrl_cls = pd.Categorical(ctrl_lab)
+
+    # num_samples not a multiple of batch_size: the primary's last batch is short
+    prim = ClassSampler(4, 4, 8, classes=prim_cls, num_samples=150, rng=np.random.default_rng(8))
+    bound = BoundClassSampler(
+        3, 8, 6, inner_sampler=prim, classes=ctrl_cls, on={0: 0}, within_class=RandomSampler(3, 1, 1)
+    )
+    bound2 = BoundClassSampler(5, 2, 2, inner_sampler=bound, classes=ctrl_cls)
+
+    def loader(sampler, n):
+        x = np.arange(n, dtype=np.float32)[:, None]  # X holds the row id
+        return Loader(batch_sampler=sampler, return_index=True).add_adata(ad.AnnData(X=x))
+
+    loaders = [loader(prim, len(prim_lab)), loader(bound, len(ctrl_lab)), loader(bound2, len(ctrl_lab))]
+    for _ in range(2):
+        n = 0
+        for a, b, c in zip(*loaders, strict=True):
+            line = {prim_cls[i][0] for i in a["index"]}
+            assert len(line) == 1
+            assert line == set(ctrl_lab[b["index"]]) == set(ctrl_lab[c["index"]])
+            assert (len(a["index"]), len(b["index"]), len(c["index"])) == (8 if n < 18 else 6, 6, 2)
+            n += 1
+        assert n == 19
+
+    with pytest.raises(ValueError, match="divisible"):
+        ClassSampler(4, 3, 8, classes=prim_cls, num_samples=8)
