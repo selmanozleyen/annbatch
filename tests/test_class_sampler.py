@@ -207,7 +207,7 @@ def test_multiple_workers_not_supported(sampler_cls: type[ClassSampler]):
             "annbatch.samplers._class_samplers._class_sampler.get_torch_worker_info",
             return_value=WorkerInfo(id=0, num_workers=2),
         ),
-        pytest.raises(NotImplementedError, match=sampler_cls.__name__),
+        pytest.raises(NotImplementedError, match="Multiple workers"),
     ):
         list(sampler.sample(100))
 
