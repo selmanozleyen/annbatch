@@ -15,13 +15,13 @@ the ``sampler_cls`` fixture. Tests about the coherence of a chunk/window stay
 from __future__ import annotations
 
 from typing import TYPE_CHECKING
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import numpy as np
 import pandas as pd
 import pytest
 
-from annbatch.samplers import ClassSampler, WeightedClassSampler
+from annbatch.samplers import ClassSampler, RandomSampler, WeightedClassSampler
 from annbatch.samplers._distributed_sampler import DistributedSampler
 from annbatch.samplers._utils import WorkerInfo
 from tests.conftest import load_x_obs_var
@@ -210,6 +210,25 @@ def test_multiple_workers_not_supported(sampler_cls: type[ClassSampler]):
         pytest.raises(NotImplementedError, match="Multiple workers"),
     ):
         list(sampler.sample(100))
+
+
+def test_weighted_as_class_sampler_warns():
+    weighted = make_sampler(pd.Categorical(np.repeat([0, 1], 50)), cls=WeightedClassSampler, num_samples=50)
+    with pytest.warns(FutureWarning, match="stop subclassing") as record:
+        assert isinstance(weighted, ClassSampler)
+    assert record[0].filename == __file__
+    with pytest.warns(FutureWarning, match="stop subclassing"):
+        assert issubclass(WeightedClassSampler, ClassSampler)
+
+
+def test_other_class_sampler_checks_are_silent():
+    classes = pd.Categorical(np.repeat([0, 1], 50))
+    assert isinstance(
+        make_sampler(classes, cls=WeightedClassSampler, num_samples=50), (WeightedClassSampler, ClassSampler)
+    )
+    assert isinstance(make_sampler(classes, num_samples=50), ClassSampler)
+    assert not issubclass(RandomSampler, ClassSampler)
+    assert isinstance(Mock(spec=ClassSampler), ClassSampler)
 
 
 # =============================================================================
@@ -624,3 +643,14 @@ def test_distributed_ranks_draw_independently(sampler_cls: type[ClassSampler]):
         return [s.start - shard_start for lr in dist.sample(len(classes)) for s in lr["requests"]]
 
     assert shard_offsets(0) != shard_offsets(1), "both ranks drew identical offsets within their shard"
+
+
+@pytest.mark.parametrize("sampler_cls", [ClassSampler, WeightedClassSampler])
+def test_editing_classes_in_place_does_not_reach_the_sampler(sampler_cls: type[ClassSampler]):
+    classes = pd.Categorical(np.repeat(["B", "T"], 100))
+    sampler = make_sampler(classes, cls=sampler_cls)
+    classes[:] = "B"
+    sampler.mask = slice(0, 200)  # rebuilds the runs from the sampler's codes
+    assert all((s.start < 100) == (s.stop <= 100) for lr in sampler.sample(200) for s in lr["requests"]), (
+        "a chunk spans both original classes"
+    )
