@@ -4,7 +4,8 @@ from __future__ import annotations
 
 import itertools
 import math
-from abc import abstractmethod
+import warnings
+from abc import ABCMeta, abstractmethod
 from typing import TYPE_CHECKING
 
 import numpy as np
@@ -144,7 +145,36 @@ class _ClassRunSampler(Sampler):
         """The load requests of one pass."""
 
 
-class ClassSampler(_ClassRunSampler):
+class _ClassSamplerMeta(ABCMeta):
+    """Warns on WeightedClassSampler-vs-ClassSampler checks; remove with that inheritance."""
+
+    def __instancecheck__(cls, instance: object) -> bool:
+        # like ABCMeta, also check the class an object claims (mocks, proxies)
+        # https://peps.python.org/pep-3119/#the-abc-module-an-abc-support-framework
+        claimed = instance.__class__
+        return _warn_weighted_subclasscheck(cls, claimed) or (
+            type(instance) is not claimed and _warn_weighted_subclasscheck(cls, type(instance))
+        )
+
+    def __subclasscheck__(cls, subclass: type) -> bool:
+        return _warn_weighted_subclasscheck(cls, subclass)
+
+
+def _warn_weighted_subclasscheck(cls: type, subclass: type) -> bool:
+    if cls is ClassSampler:
+        from ._weighted_class_sampler import WeightedClassSampler
+
+        if issubclass(subclass, WeightedClassSampler):
+            warnings.warn(
+                "WeightedClassSampler will stop subclassing ClassSampler; "
+                "use isinstance(x, (WeightedClassSampler, ClassSampler)).",
+                FutureWarning,
+                stacklevel=3,
+            )
+    return ABCMeta.__subclasscheck__(cls, subclass)
+
+
+class ClassSampler(_ClassRunSampler, metaclass=_ClassSamplerMeta):
     """Sample class-coherent batches with replacement.
 
     Every batch the :class:`~annbatch.Loader` yields is drawn from a single class:

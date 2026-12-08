@@ -9,7 +9,7 @@ import numpy as np
 
 from annbatch.utils import split_given_size
 
-from ._class_sampler import _ClassRunSampler
+from ._class_sampler import ClassSampler
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -17,7 +17,7 @@ if TYPE_CHECKING:
     from annbatch.types import LoadRequest
 
 
-class WeightedClassSampler(_ClassRunSampler):
+class WeightedClassSampler(ClassSampler):
     """Sample batches whose *class composition* follows ``class_weights``.
 
     Chunks are read exactly as :class:`~annbatch.samplers.ClassSampler` reads them --
